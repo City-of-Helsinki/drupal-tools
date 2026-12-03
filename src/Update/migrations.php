@@ -374,3 +374,88 @@ function drupal_tools_update_32(UpdateOptions $options, FileManager $fileManager
     'Removed tests/dtt/src/ExistingSite/ModuleEnabledTest.php. It was replaced by DisallowedConfigurationTest.php.',
   ]);
 }
+
+/**
+ * Update the hdbt_subtheme install scripts.
+ *
+ * The old preinstall reinstalled the theme builder on every install, which
+ * updated package-lock.json outside the Update config action. Only remove the
+ * builder copy, so npm i copies the current builder.
+ *
+ * For sites using React, moves hdbt install into preinstall (npm resolves
+ * file deps before postinstall which might cause issues).
+ */
+function drupal_tools_update_33() : UpdateResult {
+  $file = 'public/themes/custom/hdbt_subtheme/package.json';
+
+  if (!file_exists($file)) {
+    return new UpdateResult(['Skipped, hdbt_subtheme has no package.json.']);
+  }
+  $package = json_decode((string) file_get_contents($file));
+
+  if (!isset($package->dependencies->{'@hdbt/theme-builder'})) {
+    return new UpdateResult(['Skipped, hdbt_subtheme does not use the theme builder.']);
+  }
+
+  $scripts = (array) ($package->scripts ?? []);
+  $messages = [];
+
+  $removeCopy = 'rm -rf node_modules/@hdbt/theme-builder';
+  $hdbtInstall = 'npm --prefix ../../contrib/hdbt ci --ignore-scripts --no-audit --no-fund';
+  $preinstall = $scripts['preinstall'] ?? '';
+  $postinstall = $scripts['postinstall'] ?? '';
+  $isReact = str_contains($postinstall, 'npm --prefix ../../contrib/hdbt install') || str_contains($preinstall, $hdbtInstall);
+
+  // Replace the old builder reinstall, or keep a preinstall that does more.
+  $known = [$removeCopy, "$removeCopy && $hdbtInstall"];
+  if ($preinstall === '' || in_array($preinstall, $known, TRUE) || preg_match('#^rm -rf node_modules/@hdbt/theme-builder && npm install \.\./\.\./contrib/hdbt/theme-builder[^&|;]*$#', $preinstall)) {
+    $preinstall = $isReact ? "$removeCopy && $hdbtInstall" : $removeCopy;
+  }
+  else {
+    $messages[] = 'Check the hdbt_subtheme preinstall script, it does more than reinstall the theme builder: ' . $preinstall;
+    if ($isReact && !str_contains($preinstall, $hdbtInstall)) {
+      $preinstall .= " && $hdbtInstall";
+    }
+  }
+
+  // Move the hdbt install of subthemes with React apps to preinstall.
+  if (str_contains($postinstall, 'npm --prefix ../../contrib/hdbt install')) {
+    if (preg_match('#^npm --prefix \.\./\.\./contrib/hdbt install[^&|;]*$#', $postinstall)) {
+      unset($scripts['postinstall']);
+    }
+    else {
+      $messages[] = 'Check the hdbt_subtheme postinstall script, it does more than the hdbt install: ' . $postinstall;
+    }
+  }
+
+  unset($scripts['preinstall']);
+  $package->scripts = (object) (['preinstall' => $preinstall] + $scripts);
+
+  $comments = (array) ($package->{'@comment scripts'} ?? []);
+  $comments[] = 'preinstall removes the theme builder copy, so npm i copies the current builder from hdbt.';
+  if (!$isReact) {
+    $comments[] = "If the theme bundles hdbt source, for example React components through @/react/common/*, or adds file: dependencies into ../../contrib/hdbt/node_modules, append ' && $hdbtInstall' to preinstall.";
+  }
+  $comments[] = 'After updating hdbt by hand, run npm install ../../contrib/hdbt/theme-builder and commit package-lock.json. The Update config action does this for hdbt releases.';
+  $package->{'@comment scripts'} = array_values(array_unique($comments));
+
+  // Keep the key order of package.json: @comment scripts before scripts.
+  $ordered = new \stdClass();
+  foreach (get_object_vars($package) as $key => $value) {
+    if ($key === 'scripts' && !property_exists($ordered, '@comment scripts')) {
+      $ordered->{'@comment scripts'} = $package->{'@comment scripts'};
+    }
+    if ($key !== '@comment scripts' || !property_exists($ordered, $key)) {
+      $ordered->{$key} = $value;
+    }
+  }
+
+  $json = json_encode($ordered, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+  // Indent with two spaces like npm.
+  $json = preg_replace_callback('/^(?: {4})+/m', fn (array $matches) => str_repeat('  ', strlen($matches[0]) / 4), $json);
+  file_put_contents($file, $json . "\n");
+
+  $messages[] = 'Updated the hdbt_subtheme install scripts.';
+
+  return new UpdateResult($messages);
+}
