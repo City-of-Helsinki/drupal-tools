@@ -459,3 +459,22 @@ function drupal_tools_update_33() : UpdateResult {
 
   return new UpdateResult($messages);
 }
+
+/**
+ * UHF-14035: Install ParaTest to run tests in parallel.
+ */
+function drupal_tools_update_34() : UpdateResult {
+  $composer = json_decode((string) file_get_contents('composer.json'), TRUE);
+
+  if (isset($composer['require']['brianium/paratest']) || isset($composer['require-dev']['brianium/paratest'])) {
+    return new UpdateResult(['Skipped, brianium/paratest is already installed.']);
+  }
+
+  (new Process([
+    'composer', 'require', '--dev', 'brianium/paratest:^7.8', '--no-interaction',
+  ]))
+    ->setTimeout(NULL)
+    ->mustRun();
+
+  return new UpdateResult(['Installed brianium/paratest as a dev dependency.']);
+}
