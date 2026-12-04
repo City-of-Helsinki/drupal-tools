@@ -248,6 +248,7 @@ final class UpdateDrushCommands extends DrushCommands {
         '.sonarcloud.properties',
         '.github/pull_request_template.md',
         '.deprecation-ignore.txt',
+        'tests/bootstrap.php',
         'tests/dtt/src/ExistingSite/DisallowedConfigurationTest.php',
       ])
       ->updateFiles($options, [
