@@ -478,3 +478,59 @@ function drupal_tools_update_34() : UpdateResult {
 
   return new UpdateResult(['Installed brianium/paratest as a dev dependency.']);
 }
+
+/**
+ * UHF-14067: Don't allow dev versions of packages unless required by name.
+ *
+ * With the 'dev' minimum stability, Composer falls back to a dev branch when
+ * no release fits, f.e. when the new release is still in the cooldown period.
+ * The 'alpha' minimum stability still allows alpha, beta and RC releases.
+ * Packages that composer.json requires with a dev constraint, such as
+ * 'dev-main', can still use dev versions.
+ */
+function drupal_tools_update_35() : UpdateResult {
+  $composer = json_decode((string) file_get_contents('composer.json'), TRUE);
+
+  if (($composer['minimum-stability'] ?? 'stable') !== 'dev') {
+    return new UpdateResult(['Skipped, the minimum stability is not dev.']);
+  }
+
+  (new Process([
+    'composer', 'config', '--no-plugins', 'minimum-stability', 'alpha', '--no-interaction',
+  ]))
+    ->mustRun();
+
+  $messages = ['Changed the Composer minimum stability from dev to alpha.'];
+
+  if (!file_exists('composer.lock')) {
+    return new UpdateResult($messages);
+  }
+
+  // The minimum stability is part of the lock file's content hash. The hash
+  // can only be updated when no package is locked to a dev version that
+  // composer.json doesn't require by name, because those versions are no
+  // longer allowed. The next full update, such as the automatic update,
+  // updates them to releases.
+  $required = [...($composer['require'] ?? []), ...($composer['require-dev'] ?? [])];
+  $lock = json_decode((string) file_get_contents('composer.lock'), TRUE);
+  $packages = [];
+
+  foreach ([...($lock['packages'] ?? []), ...($lock['packages-dev'] ?? [])] as $package) {
+    $isDev = str_starts_with($package['version'], 'dev-') || str_ends_with($package['version'], '-dev');
+
+    if ($isDev && !isset($required[$package['name']])) {
+      $packages[] = $package['name'];
+    }
+  }
+
+  if ($packages) {
+    $messages[] = sprintf('Run "composer update -W" to update packages from dev versions to releases: %s.', implode(', ', $packages));
+    return new UpdateResult($messages);
+  }
+
+  (new Process(['composer', 'update', '--lock', '--no-interaction']))
+    ->setTimeout(NULL)
+    ->mustRun();
+
+  return new UpdateResult($messages);
+}
