@@ -534,3 +534,56 @@ function drupal_tools_update_35() : UpdateResult {
 
   return new UpdateResult($messages);
 }
+
+/**
+ * UHF-14112: Make hdbt_subtheme global-styling depend on hdbt global-styling.
+ */
+function drupal_tools_update_36() : UpdateResult {
+  $file = 'public/themes/custom/hdbt_subtheme/hdbt_subtheme.libraries.yml';
+
+  if (!file_exists($file)) {
+    return new UpdateResult(['Skipped, hdbt_subtheme has no libraries file.']);
+  }
+  $lines = file($file, FILE_IGNORE_NEW_LINES);
+  $start = array_search('global-styling:', $lines, TRUE);
+
+  if ($start === FALSE) {
+    return new UpdateResult(['Skipped, hdbt_subtheme has no global-styling library.']);
+  }
+
+  // Find the last line and the dependencies of the library.
+  $end = $start;
+  $dependencies = NULL;
+  $blank = FALSE;
+  for ($i = $start + 1; $i < count($lines); $i++) {
+    $line = $lines[$i];
+
+    if (trim($line) === '') {
+      $blank = TRUE;
+      continue;
+    }
+    // Treat comments after a blank line as part of the next library.
+    if (!str_starts_with($line, ' ') && (!str_starts_with($line, '#') || $blank)) {
+      break;
+    }
+    $blank = FALSE;
+
+    if (rtrim($line) === '  dependencies:') {
+      $dependencies = $i;
+    }
+    if ($dependencies !== NULL && trim($line) === '- hdbt/global-styling') {
+      return new UpdateResult(['Skipped, hdbt_subtheme global-styling already depends on hdbt/global-styling.']);
+    }
+    $end = $i;
+  }
+
+  if ($dependencies !== NULL) {
+    array_splice($lines, $dependencies + 1, 0, ['    - hdbt/global-styling']);
+  }
+  else {
+    array_splice($lines, $end + 1, 0, ['  dependencies:', '    - hdbt/global-styling']);
+  }
+  file_put_contents($file, implode("\n", $lines) . "\n");
+
+  return new UpdateResult(['Added the hdbt/global-styling dependency to the hdbt_subtheme global-styling library.']);
+}
