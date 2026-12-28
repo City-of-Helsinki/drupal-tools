@@ -587,3 +587,43 @@ function drupal_tools_update_36() : UpdateResult {
 
   return new UpdateResult(['Added the hdbt/global-styling dependency to the hdbt_subtheme global-styling library.']);
 }
+
+/**
+ * Ignore enshrined/svg-sanitize 1.0 security advisories.
+ *
+ * We're not affected by the vulnerabilities, since the SVG support is
+ * disabled: imagecache_external never passes any SVG files to the sanitizer.
+ *
+ * @see https://git.drupalcode.org/project/imagecache_external/-/work_items/3599127
+ */
+function drupal_tools_update_37() : UpdateResult {
+  $advisories = [
+    'GHSA-2v7c-jx29-jprp',
+    'GHSA-cgcm-4g72-hfgw',
+    'GHSA-hrwm-vcc9-hcm4',
+    'GHSA-vjg7-f2wj-gqqh',
+    'GHSA-3vh3-jf65-656w',
+    'GHSA-q546-85r6-f39q',
+  ];
+
+  $composer = json_decode((string) file_get_contents('composer.json'), TRUE);
+  $ignore = $composer['config']['audit']['ignore'] ?? [];
+
+  if (array_is_list($ignore)) {
+    $ignore = array_values(array_unique([...$ignore, ...$advisories]));
+  }
+  else {
+    foreach ($advisories as $id) {
+      $ignore[$id] ??= 'Not affected: imagecache_external SVG support is disabled.';
+    }
+  }
+
+  (new Process([
+    'composer', 'config', '--json', 'audit.ignore', json_encode($ignore), '--no-interaction',
+  ]))
+    ->mustRun();
+
+  return new UpdateResult([
+    'Added new enshrined/svg-sanitize security advisories to composer audit.ignore.',
+  ]);
+}
