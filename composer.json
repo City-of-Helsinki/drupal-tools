@@ -13,7 +13,7 @@
     },
     "require-dev": {
         "composer/installers": "^2",
-        "drupal/core-recommended": "^11.3",
+        "drupal/core": "^11.3",
         "drupal/core-dev": "^11.3",
         "jangregor/phpstan-prophecy": "^2.3"
     },
